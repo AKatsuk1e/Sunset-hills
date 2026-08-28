@@ -982,17 +982,37 @@
         const MAX_SPEED = 5.5;
         const JUMP_FORCE = -12;
         let GROUND_Y = 400;
+
+        // Base dimensions never change; power-ups only change the player's active dimensions.
+        const BASE_PLAYER_DIMENSIONS = Object.freeze({ normalHeight: 48, crouchHeight: 28 });
+        const POWERED_PLAYER_DIMENSIONS = Object.freeze({ normalHeight: 60, crouchHeight: 35 });
         
         // Player with improved visuals
         const player = {
-            x: 100, y: GROUND_Y - 48, width: 32, height: 48,
+            x: 100,
+            y: GROUND_Y - BASE_PLAYER_DIMENSIONS.normalHeight,
+            width: 32,
+            height: BASE_PLAYER_DIMENSIONS.normalHeight,
             vx: 0, vy: 0, grounded: true, facingRight: true,
             jumpBuffer: 0, coyoteTime: 0, power: 0, invincible: 0,
-            crouching: false, normalHeight: 48, crouchHeight: 28,
+            crouching: false,
+            normalHeight: BASE_PLAYER_DIMENSIONS.normalHeight,
+            crouchHeight: BASE_PLAYER_DIMENSIONS.crouchHeight,
             inPipe: false, pipeTimer: 0,
             animFrame: 0, walking: false,
             blinkTimer: 0
         };
+
+        function setPlayerDimensions(dimensions) {
+            player.normalHeight = dimensions.normalHeight;
+            player.crouchHeight = dimensions.crouchHeight;
+        }
+
+        function restoreBasePlayerDimensions() {
+            setPlayerDimensions(BASE_PLAYER_DIMENSIONS);
+            player.crouching = false;
+            player.height = player.normalHeight;
+        }
         
         let platforms = [], coins = [], enemies = [], particles = [];
         let powerUps = [], projectiles = [], floatTexts = [], piranhas = [];
@@ -1063,9 +1083,12 @@
                 createNormalLevel(diff, world);
             }
             
+            player.inPipe = false; player.crouching = false;
+            player.height = player.normalHeight;
+
             if (currentCheckpoint && currentCheckpoint.level === levelNum) {
                 player.x = currentCheckpoint.x;
-                player.y = currentCheckpoint.y;
+                player.y = currentCheckpoint.surfaceY - player.height;
             } else {
                 currentCheckpoint = null;
                 player.x = 100;
@@ -1073,8 +1096,6 @@
             }
             
             player.vx = 0; player.vy = 0; player.grounded = true;
-            player.inPipe = false; player.crouching = false;
-            player.height = player.normalHeight;
             
             wasGroundedLastFrame = false;
             lastGroundY = GROUND_Y;
@@ -1312,10 +1333,9 @@
         
         function resetGame() {
             if (player.power > 0 && player.invincible === 0) {
+                restoreBasePlayerDimensions();
                 player.power = 0;
                 player.invincible = 120;
-                player.height = player.normalHeight;
-                player.crouching = false;
                 message.innerHTML = '<div style="color: #E07A5F; font-family: Caveat; font-size: clamp(32px, 6vw, 80px);">Ouch!</div>';
                 message.style.display = 'block';
                 setTimeout(() => message.style.display = 'none', 1000);
@@ -1343,17 +1363,19 @@
         }
         
         function resetPlayer() {
+            // Restore dimensions before calculating the spawn position so the player is not embedded in terrain.
+            restoreBasePlayerDimensions();
+            player.power = 0;
+
             if (currentCheckpoint && currentCheckpoint.level === currentLevel) {
                 player.x = currentCheckpoint.x;
-                player.y = currentCheckpoint.y;
+                player.y = currentCheckpoint.surfaceY - player.height;
             } else {
                 player.x = 100;
                 player.y = GROUND_Y - player.height;
             }
             player.vx = 0; player.vy = 0; player.grounded = true;
             player.facingRight = true; player.inPipe = false;
-            player.crouching = false; player.height = player.normalHeight;
-            player.power = 0;
             
             input.jump = false; input.jumpPressed = false; input.down = false;
             document.getElementById('lives').textContent = lives;
@@ -1635,7 +1657,7 @@
             } else {
                 if (player.crouching) {
                     let canStand = true;
-                    const standingHeight = player.power > 0 ? 60 : 48;
+                    const standingHeight = player.normalHeight;
                     for (let plat of platforms) {
                         if (plat.type === 'pit' || plat.broken) continue;
                         if (plat.x < player.x + player.width && plat.x + plat.w > player.x && 
@@ -1792,7 +1814,7 @@
             checkpoints.forEach(cp => {
                 if (!cp.active && player.x > cp.x) {
                     cp.active = true;
-                    currentCheckpoint = {x: cp.x, y: cp.y - player.height, level: currentLevel};
+                    currentCheckpoint = {x: cp.x, surfaceY: cp.y, level: currentLevel};
                     floatTexts.push({x: cp.x, y: cp.y - 40, text: 'Saved!', life: 90, vy: -1, color: '#81B29A'});
                 }
             });
@@ -1933,15 +1955,19 @@
                 if (checkCollision(player, pu)) {
                     if (pu.type === 'mushroom') {
                         if (player.power === 0) {
-                            player.power = 1; player.normalHeight = 60;
-                            if (!player.crouching) { player.height = 60; player.y -= 12; }
-                            else { player.crouchHeight = 35; player.height = player.crouchHeight; }
+                            const previousHeight = player.height;
+                            player.power = 1;
+                            setPlayerDimensions(POWERED_PLAYER_DIMENSIONS);
+                            player.height = player.crouching ? player.crouchHeight : player.normalHeight;
+                            player.y -= player.height - previousHeight;
                         }
                         addScore(1000, pu.x, pu.y);
                     } else if (pu.type === 'fire') {
-                        player.power = 2; player.normalHeight = 60;
-                        if (!player.crouching) { player.height = 60; player.y -= 12; }
-                        else { player.crouchHeight = 35; player.height = player.crouchHeight; }
+                        const previousHeight = player.height;
+                        player.power = 2;
+                        setPlayerDimensions(POWERED_PLAYER_DIMENSIONS);
+                        player.height = player.crouching ? player.crouchHeight : player.normalHeight;
+                        player.y -= player.height - previousHeight;
                         addScore(1000, pu.x, pu.y);
                     } else if (pu.type === 'star') {
                         player.invincible = 600; addScore(1000, pu.x, pu.y);
